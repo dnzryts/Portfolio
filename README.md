@@ -37,6 +37,12 @@ libraries). Each folder is an Android Studio project and also includes the APK b
 | `Parser.java` | Reads pasted SBI Life NAV tables |
 | `ChartView.java`, `DonutView.java`, `NavIcon.java`, `Ui.java` | Charts, donut, bottom-bar icons, colours, animations |
 
+## Portfolio for iPhone (`Portfolio/ios`, SwiftUI, v1.0)
+
+Native iPhone version (iOS 16+) using the same data format and price sources; open
+`Portfolio/ios/Portfolio.xcodeproj` in Xcode. Install steps, features and file list are in
+[`Portfolio/ios/README.md`](Portfolio/ios/README.md).
+
 ## Portfolio for Galaxy Watch (`Portfolio/watch`, package `com.uliptracker.watch`, v1.2)
 
 A small Wear OS app (Wear OS 3 or later; built and checked here, not yet tried on a watch): total value, today's change, overall gain,
