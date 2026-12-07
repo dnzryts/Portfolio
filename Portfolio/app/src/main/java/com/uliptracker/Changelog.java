@@ -13,6 +13,7 @@ public final class Changelog {
 
     /** Newest first. */
     public static final Entry[] ENTRIES = {
+            new Entry("9.1.9", "7 Dec 2026", new String[]{"\"Developed by Dinesh Kumar\" shown in More › About & what's new, on the welcome screen and on the launch animation"}),
             new Entry("9.1.8", "27 Nov 2026", new String[]{"Forecast no longer collapses to ₹0: expected return and volatility are kept within realistic limits (return −20% to 40%, volatility up to 60% a year)", "If your holdings produce figures outside those limits, the forecast card shows a warning with the raw numbers, since a holding may have a wrong price or rate"}),
             new Entry("9.1.7", "26 Nov 2026", new String[]{"The strip under the floating menu now matches the page in light and dark themes; Android was painting its own white or black bar behind the phone's buttons", "Content now fades out softly just above the menu, which floats over the page background like a card"}),
             new Entry("9.1.6", "26 Nov 2026", new String[]{"Pressing back on the Dashboard now asks \"Close Portfolio?\" with Exit and Cancel, so the app isn't closed by accident (back on other tabs and pages still goes back as before)"}),

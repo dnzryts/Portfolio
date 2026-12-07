@@ -4,6 +4,9 @@ All notable changes to Portfolio (Android) and Portfolio for Galaxy Watch.
 Newest first. The app shows this list under More › About & what's new; it's built from
 this file by `Portfolio/tools/changelog.py`, so edit here and re-run the script.
 
+## 9.1.9 — 7 Dec 2026
+- "Developed by Dinesh Kumar" shown in More › About & what's new, on the welcome screen and on the launch animation
+
 ## 9.1.8 — 27 Nov 2026
 - Forecast no longer collapses to ₹0: expected return and volatility are kept within realistic limits (return −20% to 40%, volatility up to 60% a year)
 - If your holdings produce figures outside those limits, the forecast card shows a warning with the raw numbers, since a holding may have a wrong price or rate

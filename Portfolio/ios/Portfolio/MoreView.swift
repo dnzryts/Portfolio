@@ -105,6 +105,7 @@ struct MoreView: View {
                 SectionTitle(text: "About")
                 CardBox(padding: 18) {
                     StatRow(label: "Version", value: appVersion)
+                    StatRow(label: "Developer", value: "Dinesh Kumar")
                     StatRow(label: "Holdings", value: "\(store.assets.count)")
                     Text("Prices: Yahoo Finance (stocks, ETFs, indexes, listed ULIP funds) and AMFI via mfapi.in (mutual funds). Data stays on this iPhone.")
                         .font(.caption).foregroundStyle(pal.sub)

@@ -137,6 +137,14 @@ public class IntroView extends View {
         title.setColor(Ui.TEXT);
         title.setAlpha((int) (alpha * tt));
         c.drawText("Portfolio", cx, cy + s * 1.25f + (1 - tt) * 12 * dp, title);
+        // credit at the bottom of the launch screen
+        float ct = ease(seg(t, 0.5f, 0.8f));
+        int keep = sub.getAlpha();
+        sub.setAlpha((int) (alpha * ct * 0.8f));
+        sub.setTextSize(12 * dp);
+        c.drawText("Developed by " + MainActivity.DEVELOPER, cx, h - 56 * dp, sub);
+        sub.setTextSize(15 * dp);
+        sub.setAlpha(keep);
         if (greeting != null) {
             float gt = ease(seg(t, 0.6f, 0.8f));
             sub.setAlpha((int) (alpha * gt));

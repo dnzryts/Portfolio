@@ -5685,6 +5685,10 @@ public class MainActivity extends Activity {
         skip.setGravity(Gravity.CENTER);
         skip.setPadding(0, (int) (10 * dp), 0, (int) (10 * dp));
         c.addView(skip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        c.addView(Ui.space(this, 18));
+        TextView dev = Ui.text(this, "Developed by " + DEVELOPER, 12, Ui.SUB, false);
+        dev.setGravity(Gravity.CENTER);
+        c.addView(dev, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final Runnable done = new Runnable() {
             @Override public void run() {
                 String n = name.getText().toString().trim().replaceAll("\\s+", " ");
@@ -6151,6 +6155,8 @@ public class MainActivity extends Activity {
         }
     }
 
+    static final String DEVELOPER = "Dinesh Kumar";
+
     private View aboutCard() {
         String[] v = appVersion();
         LinearLayout c = Ui.card(this);
@@ -6163,6 +6169,7 @@ public class MainActivity extends Activity {
         t.setOrientation(LinearLayout.VERTICAL);
         t.addView(Ui.text(this, "Portfolio", 17, Ui.TEXT, true));
         t.addView(Ui.text(this, "Version " + v[0] + "  ·  build " + v[1], 13, Ui.SUB, false));
+        t.addView(Ui.text(this, "Developed by " + DEVELOPER, 13, Ui.SUB, false));
         r.addView(t, Ui.weight(1));
         c.addView(r);
         Changelog.Entry latest = Changelog.ENTRIES[0];

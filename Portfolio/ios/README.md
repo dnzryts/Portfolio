@@ -14,6 +14,7 @@ format and price sources as Android, so a backup from either app restores on the
 - **Privacy:** the eye button hides amounts; optional Face ID lock.
 - **Backup:** restore from the Android app's "Share backup" text or its password-protected `.ppbk` file; share a backup back the same way.
 - **Look:** light/dark theme, floating menu, and the same colours and logo as Android.
+- **Credit:** "Developed by Dinesh Kumar" on the welcome and lock screens and in More › About (1.0.1).
 
 ## Not yet on iPhone (from Android)
 

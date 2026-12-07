@@ -144,6 +144,7 @@ struct WelcomeView: View {
                 }
                 Spacer()
                 Spacer()
+                Text("Developed by Dinesh Kumar").font(.footnote).foregroundStyle(pal.sub)
             }
             .padding(28)
         }
@@ -161,6 +162,10 @@ struct LockView: View {
                 LogoMark(size: 80)
                 Text("Portfolio is locked").font(.title2.weight(.bold)).foregroundStyle(pal.text)
                 PillButton(title: "Unlock") { ask() }.frame(maxWidth: 240)
+            }
+            VStack {
+                Spacer()
+                Text("Developed by Dinesh Kumar").font(.footnote).foregroundStyle(pal.sub).padding(.bottom, 24)
             }
         }
         .onAppear { ask() }
