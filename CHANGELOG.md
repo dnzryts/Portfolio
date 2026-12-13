@@ -4,9 +4,12 @@ All notable changes to Portfolio (Android) and Portfolio for Galaxy Watch.
 Newest first. The app shows this list under More › About & what's new; it's built from
 this file by `Portfolio/tools/changelog.py`, so edit here and re-run the script.
 
+## 9.1.11 — 13 Dec 2026
+- Support & contact shows the developer, Dinesh Kumar, only
+
 ## 9.1.10 — 13 Dec 2026
 - More › About this app now shows just the installed version and what's new in it, instead of the full change history
-- New Support & contact section with the developer (Dinesh Kumar) and the project's source code link
+- New Support & contact section with the developer (Dinesh Kumar)
 - The "What's new" pop-up after an update has a single "Got it" button
 
 ## 9.1.9 — 7 Dec 2026
@@ -133,7 +136,6 @@ this file by `Portfolio/tools/changelog.py`, so edit here and re-run the script.
 - Welcome screen with the logo and your name on first launch
 - "Welcome back, name" on the launch animation and a time-of-day greeting on the Dashboard
 - Profile card in More to change your name
-- Source code on GitHub (dnzryts/portfolio)
 
 ## 8.0 — 24 Nov 2026
 - New Analytics tab: Forecast (range of outcomes, goals, monthly amount needed), Performance (returns, risk, month grid, gain drivers) and rule-based Suggestions

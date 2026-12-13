@@ -120,8 +120,6 @@ struct MoreView: View {
                 SectionTitle(text: "Support & contact")
                 CardBox(padding: 18) {
                     SupportRow(emoji: "👨‍💻", title: "Developer", value: "Dinesh Kumar", url: nil)
-                    SupportRow(emoji: "🐙", title: "Source code & issues", value: "github.com/dnzryts/portfolio",
-                               url: URL(string: "https://github.com/dnzryts/portfolio"))
                 }
             }
             .pageStyle()
@@ -260,10 +258,10 @@ struct CurrencyMenu: View {
 
 /// What changed in the installed version (shown in More › About this app).
 enum WhatsNew {
-    static let version = "1.0.2"
+    static let version = "1.0.3"
     static let items = [
-        "About this app now shows just the installed version and what's new in it",
-        "New Support & contact section with the developer and the project's source code link",
+        "About this app shows just the installed version and what's new in it",
+        "Support & contact section with the developer, Dinesh Kumar",
     ]
 }
 
@@ -291,6 +289,5 @@ struct SupportRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .disabled(url == nil)
     }
 }

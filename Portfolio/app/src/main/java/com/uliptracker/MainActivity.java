@@ -6187,12 +6187,10 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    /** Who made the app and where to reach the project. */
+    /** Who made the app. */
     private View supportCard() {
         LinearLayout c = Ui.card(this);
         c.addView(supportRow("👨‍💻", "Developer", DEVELOPER, null));
-        c.addView(Ui.space(this, 12));
-        c.addView(supportRow("🐙", "Source code & issues", "github.com/dnzryts/portfolio", "https://github.com/dnzryts/portfolio"));
         return c;
     }
 
