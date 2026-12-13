@@ -4,6 +4,11 @@ All notable changes to Portfolio (Android) and Portfolio for Galaxy Watch.
 Newest first. The app shows this list under More › About & what's new; it's built from
 this file by `Portfolio/tools/changelog.py`, so edit here and re-run the script.
 
+## 9.1.10 — 13 Dec 2026
+- More › About this app now shows just the installed version and what's new in it, instead of the full change history
+- New Support & contact section with the developer (Dinesh Kumar) and the project's source code link
+- The "What's new" pop-up after an update has a single "Got it" button
+
 ## 9.1.9 — 7 Dec 2026
 - "Developed by Dinesh Kumar" shown in More › About & what's new, on the welcome screen and on the launch animation
 

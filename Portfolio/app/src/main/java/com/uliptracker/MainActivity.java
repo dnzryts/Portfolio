@@ -1402,9 +1402,12 @@ public class MainActivity extends Activity {
         }, true));
         add(col, ap, idx++, animate);
         add(col, effectsCard(), idx++, animate);
-        add(col, Ui.text(this, "About", 13, Ui.SUB, true), idx++, animate);
+        add(col, Ui.text(this, "About this app", 13, Ui.SUB, true), idx++, animate);
         col.addView(Ui.space(this, 6));
         add(col, aboutCard(), idx++, animate);
+        add(col, Ui.text(this, "Support & contact", 13, Ui.SUB, true), idx++, animate);
+        col.addView(Ui.space(this, 6));
+        add(col, supportCard(), idx++, animate);
         add(col, Ui.text(this, "Galaxy Watch", 13, Ui.SUB, true), idx++, animate);
         col.addView(Ui.space(this, 6));
         add(col, watchCard(), idx++, animate);
@@ -6157,6 +6160,7 @@ public class MainActivity extends Activity {
 
     static final String DEVELOPER = "Dinesh Kumar";
 
+    /** Installed version and what's new in it (only this version, not the full history). */
     private View aboutCard() {
         String[] v = appVersion();
         LinearLayout c = Ui.card(this);
@@ -6168,23 +6172,50 @@ public class MainActivity extends Activity {
         LinearLayout t = new LinearLayout(this);
         t.setOrientation(LinearLayout.VERTICAL);
         t.addView(Ui.text(this, "Portfolio", 17, Ui.TEXT, true));
-        t.addView(Ui.text(this, "Version " + v[0] + "  ·  build " + v[1], 13, Ui.SUB, false));
-        t.addView(Ui.text(this, "Developed by " + DEVELOPER, 13, Ui.SUB, false));
+        t.addView(Ui.text(this, "Installed version " + v[0] + "  ·  build " + v[1], 13, Ui.SUB, false));
         r.addView(t, Ui.weight(1));
         c.addView(r);
         Changelog.Entry latest = Changelog.ENTRIES[0];
-        c.addView(Ui.space(this, 12));
-        c.addView(Ui.text(this, "New in " + latest.version, 13, Ui.TEXT, true));
-        for (int i = 0; i < Math.min(3, latest.items.length); i++) {
-            TextView li = Ui.text(this, "•  " + latest.items[i], 12, Ui.SUB, false);
-            li.setPadding(0, (int) (3 * dp), 0, 0);
+        c.addView(Ui.space(this, 14));
+        c.addView(Ui.text(this, "What's new in " + latest.version, 14, Ui.TEXT, true));
+        for (String item : latest.items) {
+            TextView li = Ui.text(this, "•  " + item, 13, Ui.SUB, false);
+            li.setPadding(0, (int) (5 * dp), 0, 0);
+            li.setLineSpacing(2 * dp, 1);
             c.addView(li);
         }
-        TextView all = Ui.text(this, "What's new & full history  ›", 14, Ui.ACCENT, true);
-        all.setPadding(0, (int) (12 * dp), 0, 0);
-        c.addView(all);
-        c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View x) { screen = 7; render(true); } });
         return c;
+    }
+
+    /** Who made the app and where to reach the project. */
+    private View supportCard() {
+        LinearLayout c = Ui.card(this);
+        c.addView(supportRow("👨‍💻", "Developer", DEVELOPER, null));
+        c.addView(Ui.space(this, 12));
+        c.addView(supportRow("🐙", "Source code & issues", "github.com/dnzryts/portfolio", "https://github.com/dnzryts/portfolio"));
+        return c;
+    }
+
+    private View supportRow(String emoji, String title, String sub, final String url) {
+        LinearLayout r = Ui.row(this);
+        TextView e = Ui.text(this, emoji, 20, Ui.TEXT, false);
+        LinearLayout.LayoutParams ep = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ep.setMargins(0, 0, (int) (14 * dp), 0);
+        r.addView(e, ep);
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.addView(Ui.text(this, title, 13, Ui.SUB, false));
+        t.addView(Ui.text(this, sub, 15, url != null ? Ui.ACCENT : Ui.TEXT, true));
+        r.addView(t, Ui.weight(1));
+        if (url != null) {
+            r.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
+                    catch (Exception ex) { toast("No browser found"); }
+                }
+            });
+        }
+        return r;
     }
 
     private void showChangelog(boolean animate) {
@@ -6233,10 +6264,7 @@ public class MainActivity extends Activity {
                 StringBuilder b = new StringBuilder();
                 for (String it : e.items) b.append("•  ").append(it).append("\n\n");
                 dialog().setTitle("What's new in " + e.version).setMessage(b.toString().trim())
-                        .setPositiveButton("Got it", null)
-                        .setNeutralButton("All changes", new DialogInterface.OnClickListener() {
-                            @Override public void onClick(DialogInterface d, int w) { screen = 7; render(true); }
-                        }).show();
+                        .setPositiveButton("Got it", null).show();
             }
         }, 2200);
     }

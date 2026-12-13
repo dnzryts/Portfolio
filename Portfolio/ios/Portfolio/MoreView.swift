@@ -102,13 +102,26 @@ struct MoreView: View {
                     PillButton(title: "Share password-protected backup", primary: false) { exportPassword = ""; askExportPassword = true }
                 }
 
-                SectionTitle(text: "About")
+                SectionTitle(text: "About this app")
                 CardBox(padding: 18) {
-                    StatRow(label: "Version", value: appVersion)
-                    StatRow(label: "Developer", value: "Dinesh Kumar")
-                    StatRow(label: "Holdings", value: "\(store.assets.count)")
-                    Text("Prices: Yahoo Finance (stocks, ETFs, indexes, listed ULIP funds) and AMFI via mfapi.in (mutual funds). Data stays on this iPhone.")
-                        .font(.caption).foregroundStyle(pal.sub)
+                    HStack(spacing: 14) {
+                        LogoMark(size: 46)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Portfolio").font(.headline).foregroundStyle(pal.text)
+                            Text("Installed version " + appVersion).font(.subheadline).foregroundStyle(pal.sub)
+                        }
+                    }
+                    Text("What's new in " + WhatsNew.version).font(.subheadline.weight(.semibold)).foregroundStyle(pal.text).padding(.top, 4)
+                    ForEach(WhatsNew.items, id: \.self) { item in
+                        Text("•  " + item).font(.footnote).foregroundStyle(pal.sub)
+                    }
+                }
+
+                SectionTitle(text: "Support & contact")
+                CardBox(padding: 18) {
+                    SupportRow(emoji: "👨‍💻", title: "Developer", value: "Dinesh Kumar", url: nil)
+                    SupportRow(emoji: "🐙", title: "Source code & issues", value: "github.com/dnzryts/portfolio",
+                               url: URL(string: "https://github.com/dnzryts/portfolio"))
                 }
             }
             .pageStyle()
@@ -156,7 +169,7 @@ struct MoreView: View {
     private var appVersion: String {
         let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0"
         let b = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "1"
-        return "\(v) (\(b))"
+        return "\(v)  ·  build \(b)"
     }
 
     private func say(_ s: String) {
@@ -242,5 +255,42 @@ struct CurrencyMenu: View {
             }
             .foregroundStyle(pal.accent)
         }
+    }
+}
+
+/// What changed in the installed version (shown in More › About this app).
+enum WhatsNew {
+    static let version = "1.0.2"
+    static let items = [
+        "About this app now shows just the installed version and what's new in it",
+        "New Support & contact section with the developer and the project's source code link",
+    ]
+}
+
+struct SupportRow: View {
+    @Environment(\.pal) var pal
+    @Environment(\.openURL) var openURL
+    let emoji: String
+    let title: String
+    let value: String
+    let url: URL?
+
+    var body: some View {
+        Button {
+            if let u = url { openURL(u) }
+        } label: {
+            HStack(spacing: 14) {
+                Text(emoji).font(.title3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.caption).foregroundStyle(pal.sub)
+                    Text(value).font(.subheadline.weight(.semibold)).foregroundStyle(url == nil ? pal.text : pal.accent)
+                }
+                Spacer()
+                if url != nil { Image(systemName: "arrow.up.right").font(.caption.weight(.bold)).foregroundStyle(pal.accent) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(url == nil)
     }
 }
