@@ -4,6 +4,11 @@ All notable changes to Portfolio (Android) and Portfolio for Galaxy Watch.
 Newest first. The app shows this list under More › About & what's new; it's built from
 this file by `Portfolio/tools/changelog.py`, so edit here and re-run the script.
 
+## 9.1.12 — 13 Dec 2026
+- Price move alerts can now be switched on even on phones whose background-job scheduler refuses the app: the app falls back to a repeating alarm that runs the same check
+- Alerts are no longer switched off on their own when the app opens
+- Background checks are set up again after the phone restarts or the app is updated
+
 ## 9.1.11 — 13 Dec 2026
 - Support & contact shows the developer, Dinesh Kumar, only
 

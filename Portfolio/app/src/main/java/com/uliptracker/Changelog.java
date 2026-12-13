@@ -13,6 +13,7 @@ public final class Changelog {
 
     /** Newest first. */
     public static final Entry[] ENTRIES = {
+            new Entry("9.1.12", "13 Dec 2026", new String[]{"Price move alerts can now be switched on even on phones whose background-job scheduler refuses the app: the app falls back to a repeating alarm that runs the same check", "Alerts are no longer switched off on their own when the app opens", "Background checks are set up again after the phone restarts or the app is updated"}),
             new Entry("9.1.11", "13 Dec 2026", new String[]{"Support & contact shows the developer, Dinesh Kumar, only"}),
             new Entry("9.1.10", "13 Dec 2026", new String[]{"More › About this app now shows just the installed version and what's new in it, instead of the full change history", "New Support & contact section with the developer (Dinesh Kumar)", "The \"What's new\" pop-up after an update has a single \"Got it\" button"}),
             new Entry("9.1.9", "7 Dec 2026", new String[]{"\"Developed by Dinesh Kumar\" shown in More › About & what's new, on the welcome screen and on the launch animation"}),

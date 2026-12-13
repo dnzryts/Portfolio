@@ -93,7 +93,7 @@ P.ATTR_IDS.update({"drawable": 0x01010199, "roundIcon": 0x0101052C})
 
 
 manifest = E("manifest", [(None, "package", T_STR, P.PKG),
-                          ("a", "versionCode", T_INT, 48), ("a", "versionName", T_STR, "9.1.11")], [
+                          ("a", "versionCode", T_INT, 49), ("a", "versionName", T_STR, "9.1.12")], [
     E("uses-sdk", [("a", "minSdkVersion", T_INT, 26), ("a", "targetSdkVersion", T_INT, 34)]),
     E("uses-permission", [("a", "name", T_STR, "android.permission.INTERNET")]),
     E("uses-permission", [("a", "name", T_STR, "android.permission.ACCESS_NETWORK_STATE")]),
@@ -120,6 +120,9 @@ manifest = E("manifest", [(None, "package", T_STR, P.PKG),
                   "application/octet-stream")])]),
         E("service", [("a", "name", T_STR, P.PKG + ".AlertJob"), ("a", "exported", T_BOOL, False),
                       ("a", "permission", T_STR, "android.permission.BIND_JOB_SERVICE")]),
+        E("receiver", [("a", "name", T_STR, P.PKG + ".AlertAlarm"), ("a", "exported", T_BOOL, True)], [
+            E("intent-filter", [], [E("action", [("a", "name", T_STR, "android.intent.action.BOOT_COMPLETED")]),
+                                    E("action", [("a", "name", T_STR, "android.intent.action.MY_PACKAGE_REPLACED")])])]),
         E("receiver", [("a", "name", T_STR, P.PKG + ".Widget"), ("a", "exported", T_BOOL, True),
                        ("a", "label", T_STR, "Portfolio")], [
             E("intent-filter", [], [E("action", [("a", "name", T_STR, "android.appwidget.action.APPWIDGET_UPDATE")])]),

@@ -11,21 +11,7 @@ public class AlertJob extends JobService {
     public boolean onStartJob(final JobParameters params) {
         worker = new Thread(new Runnable() {
             @Override public void run() {
-                boolean retry = false;
-                try {
-                    Store store = new Store(AlertJob.this);
-                    // background auto-refresh only (no alerts to check) can be limited to market hours
-                    if (!Alerts.needAlerts(AlertJob.this) && Alerts.autoMarketOnly(AlertJob.this) && !Alerts.marketWindow(store.refreshedAt)) {
-                        jobFinished(params, false);
-                        return;
-                    }
-                    int[] r = Updater.run(store, Updater.online(store, null), null);
-                    retry = r[0] == 0 && r[1] > 0;
-                    Alerts.check(AlertJob.this, store);
-                } catch (Throwable t) {
-                    Crash.save(AlertJob.this, t);
-                    retry = true;
-                }
+                boolean retry = AlertWork.run(AlertJob.this);
                 jobFinished(params, retry);
             }
         });

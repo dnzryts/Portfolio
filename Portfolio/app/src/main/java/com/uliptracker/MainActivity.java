@@ -270,7 +270,7 @@ public class MainActivity extends Activity {
         super.onResume();
         startWatchSync(false);
         if (authInProgress) return;                    // returning from the system PIN screen
-        if (Alerts.schedule(this) != null && Alerts.enabled(this)) Alerts.prefs(this).edit().putBoolean("alerts", false).apply();
+        Alerts.schedule(this);       // never switch alerts off here: the alarm fallback covers phones that refuse the job
         if (Lock.enabled(this) && (locked || stoppedAt == 0 || System.currentTimeMillis() - stoppedAt > 30_000L)) {
             if (!refreshing && stoppedAt > 0) reloadStore();
             showLock();

@@ -88,30 +88,92 @@ public final class Alerts {
         }
     }
 
-    /** Start or stop the periodic background check. Returns null, or why it couldn't be scheduled. */
+    /** Start or stop the periodic background check. Returns null, or why it couldn't be scheduled at all. */
     public static String schedule(Context c) {
+        JobScheduler js = null;
+        try { js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE); } catch (Throwable ignored) { }
+        if (!needJob(c)) {
+            try { if (js != null) js.cancel(JOB_ID); } catch (Throwable ignored) { }
+            cancelAlarm(c);
+            return null;
+        }
+        long mins = needAlerts(c) ? intervalMin(c) : Long.MAX_VALUE;
+        if (autoBackground(c)) mins = Math.min(mins, autoMin(c));
+        long period = Math.max(15, mins) * 60_000L;           // Android's minimum for periodic jobs
+        String jobErr = scheduleJob(c, js, period);
+        if (jobErr == null) {
+            cancelAlarm(c);
+            prefs(c).edit().remove("schedErr").putString("schedVia", "job").apply();
+            return null;
+        }
+        // the phone's job scheduler refused: use a repeating alarm instead
+        String alarmErr = scheduleAlarm(c, period);
+        if (alarmErr == null) {
+            prefs(c).edit().putString("schedErr", jobErr).putString("schedVia", "alarm").apply();
+            return null;
+        }
+        prefs(c).edit().putString("schedErr", jobErr + " / " + alarmErr).putString("schedVia", "none").apply();
+        return jobErr;
+    }
+
+    /** null when the job is booked, otherwise the reason. */
+    private static String scheduleJob(Context c, JobScheduler js, long period) {
+        if (js == null) return "job scheduler not available";
+        ComponentName cn = new ComponentName(c, AlertJob.class);
         try {
-            JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
-            if (!needJob(c)) { js.cancel(JOB_ID); return null; }
-            long mins = needAlerts(c) ? intervalMin(c) : Long.MAX_VALUE;
-            if (autoBackground(c)) mins = Math.min(mins, autoMin(c));
-            long period = Math.max(15, mins) * 60_000L;           // Android's minimum for periodic jobs
             JobInfo existing = js.getPendingJob(JOB_ID);
             if (existing != null && existing.getIntervalMillis() == period) return null;   // already set
-            JobInfo.Builder b = new JobInfo.Builder(JOB_ID, new ComponentName(c, AlertJob.class))
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(period);
-            try {
-                js.schedule(b.setPersisted(true).build());
-            } catch (Throwable t) {          // some phones refuse persisted jobs: fall back
-                js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(c, AlertJob.class))
-                        .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).setPeriodic(period).build());
-            }
+        } catch (Throwable ignored) { }
+        String why = null;
+        try {
+            int r = js.schedule(new JobInfo.Builder(JOB_ID, cn).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                    .setPeriodic(period).setPersisted(true).build());
+            if (r == JobScheduler.RESULT_SUCCESS) return null;
+            why = "the phone declined the background job";
+        } catch (Throwable t) {
+            why = reason(t);
+        }
+        try {                                       // some phones refuse persisted jobs or network rules: try a plain one
+            int r = js.schedule(new JobInfo.Builder(JOB_ID, cn).setPeriodic(period).build());
+            if (r == JobScheduler.RESULT_SUCCESS) return null;
+        } catch (Throwable t) {
+            Crash.save(c, t);
+            why = reason(t);
+        }
+        return why;
+    }
+
+    private static android.app.PendingIntent alarmIntent(Context c, boolean create) {
+        android.content.Intent i = new android.content.Intent(c, AlertAlarm.class).setAction(AlertAlarm.ACTION);
+        int flags = android.app.PendingIntent.FLAG_IMMUTABLE | (create ? android.app.PendingIntent.FLAG_UPDATE_CURRENT : android.app.PendingIntent.FLAG_NO_CREATE);
+        return android.app.PendingIntent.getBroadcast(c, 1, i, flags);
+    }
+
+    private static String scheduleAlarm(Context c, long period) {
+        try {
+            android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            am.setInexactRepeating(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    android.os.SystemClock.elapsedRealtime() + period, period, alarmIntent(c, true));
             return null;
         } catch (Throwable t) {
             Crash.save(c, t);
-            return t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage();
+            return reason(t);
         }
+    }
+
+    private static void cancelAlarm(Context c) {
+        try {
+            android.app.PendingIntent pi = alarmIntent(c, false);
+            if (pi != null) {
+                ((android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE)).cancel(pi);
+                pi.cancel();
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    private static String reason(Throwable t) {
+        String m = t.getMessage();
+        return t.getClass().getSimpleName() + (m == null ? "" : ": " + m);
     }
 
     /** Check moves and post notifications. Each item alerts at most once per day per direction. */
