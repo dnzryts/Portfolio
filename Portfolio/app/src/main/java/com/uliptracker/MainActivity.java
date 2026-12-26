@@ -4957,16 +4957,6 @@ public class MainActivity extends Activity {
                 }).setNegativeButton("Cancel", null).show();
     }
 
-    private View miniStat(String label, String value, int color) {
-        LinearLayout l = new LinearLayout(this);
-        l.setOrientation(LinearLayout.VERTICAL);
-        l.addView(Ui.text(this, label, 12, Ui.HERO_SUB, false));
-        TextView v = Ui.text(this, value, 16, color, true);
-        v.setSingleLine(true);
-        l.addView(v);
-        return l;
-    }
-
     private View linkRow(String text, View.OnClickListener l) {
         TextView t = Ui.text(this, text, 14, Ui.ACCENT, true);
         t.setPadding(0, (int) (10 * dp), 0, (int) (2 * dp));
