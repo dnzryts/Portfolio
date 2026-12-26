@@ -40,6 +40,7 @@ public final class Alerts {
 
     static boolean needAlerts(Context c) {
         if (enabled(c) || dailySummary(c)) return true;
+        if (prefs(c).getBoolean("remit_alert", false) || prefs(c).getBoolean("report_note", false)) return true;
         return prefs(c).getBoolean("hasTargets", false) || prefs(c).getBoolean("hasPolicies", false);
     }
 
@@ -304,21 +305,57 @@ public final class Alerts {
                 }
             }
         }
+        // ---- exchange rate better than the average of the money sent home ----
+        if (p.getBoolean("remit_alert", false) && !store.remits.isEmpty()) {
+            try {
+                String from = store.remits.get(store.remits.size() - 1).from;
+                double s = 0, g = 0;
+                for (Money.Remit r : store.remits) if (r.from.equals(from)) { s += r.sent; g += r.got; }
+                double avg = s > 0 ? g / s : 0;
+                java.util.TreeMap<Long, Double> fx = new java.util.TreeMap<>();
+                Net.stockHistory(from + "INR=X", fx);
+                if (avg > 0 && !fx.isEmpty()) {
+                    double rate = fx.lastEntry().getValue();
+                    double better = (rate / avg - 1) * 100;
+                    String id = "fx|" + from + "|" + today;
+                    if (better >= 0.5 && !sent.contains(id)) {
+                        out.add(new String[]{id, "▲ " + from + " → ₹" + String.format(Locale.US, "%.2f", rate),
+                                String.format(Locale.US, "1 %s buys ₹%.2f today, %.1f%% more than your average of ₹%.2f. A good day to send money home.",
+                                        from, rate, better, avg)});
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+        // ---- monthly report, on the 1st–3rd ----
+        if (p.getBoolean("report_note", false)) {
+            LocalDate now = LocalDate.now();
+            String month = now.minusMonths(1).toString().substring(0, 7);
+            String id = "report|" + month;
+            if (now.getDayOfMonth() <= 3 && !p.getString("report_sent", "").equals(month)) {
+                out.add(new String[]{id, "📅 Your " + now.minusMonths(1).getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+                        + " money report", "See what grew, what came in and what's coming up this month."});
+                p.edit().putString("report_sent", month).apply();
+            }
+        }
         if (out.isEmpty()) { p.edit().putStringSet("sent", sent).apply(); return 0; }
 
         ensureChannel(c);
         NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, 0, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Intent openReport = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                .putExtra("open", "report");
+        PendingIntent reportPi = PendingIntent.getActivity(c, 7, openReport, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         for (String[] n : out) {
             boolean up = n[1].startsWith("▲");
+            boolean report = n[0].startsWith("report|");
             Notification note = new Notification.Builder(c, CHANNEL)
                     .setSmallIcon(statIcon(c))
                     .setContentTitle(n[1])
                     .setContentText(n[2])
-                    .setColor(up ? Ui.GREEN : Ui.RED)
+                    .setColor(report ? Ui.ACCENT : up ? Ui.GREEN : Ui.RED)
                     .setStyle(new Notification.BigTextStyle().bigText(n[2]))
-                    .setContentIntent(pi)
+                    .setContentIntent(report ? reportPi : pi)
                     .setAutoCancel(true)
                     .setGroup("moves")
                     .build();

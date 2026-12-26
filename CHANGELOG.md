@@ -4,6 +4,17 @@ All notable changes to Portfolio (Android) and Portfolio for Galaxy Watch.
 Newest first. The app shows this list under More › About & what's new; it's built from
 this file by `Portfolio/tools/changelog.py`, so edit here and re-run the script.
 
+## 9.2 — 26 Dec 2026
+- New Cash flow section in Analytics: a 12-month calendar of money in and out. It includes SIPs, RD instalments, loan EMIs (estimated), SBI Life premiums and maturing deposits, plus the regular income and spending you add (salary, rent, household costs)
+- Warnings about months that spend more than comes in, and a tap-through list for any month
+- Idle money: savings above your chosen safety buffer (3, 6 or 12 months of spending), with the extra interest an FD could earn
+- FD ladder planner: splits a lump sum into FDs that mature one after another, and adds them for you
+- Passive income: dividends, interest and rent as a share of your monthly spending, with a monthly trend
+- SIP step-up: what raising every SIP by 10% could add in 10 years, with one tap to step them all up
+- Money sent home: log transfers to India, see your average and best rates against today's, and get an alert when the rate beats your average
+- What-if lab: lump sums and monthly SIPs on real price history (Nifty or any holding), and what pausing SIPs would cost
+- Monthly money report: what grew, what came in and what's coming up, on the Dashboard in the first week of each month, with an optional reminder on the 1st
+
 ## 9.1.12 — 13 Dec 2026
 - Price move alerts can now be switched on even on phones whose background-job scheduler refuses the app: the app falls back to a repeating alarm that runs the same check
 - Alerts are no longer switched off on their own when the app opens

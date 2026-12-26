@@ -227,6 +227,10 @@ public class Store {
     public final List<Asset> assets = new ArrayList<>();
     public final List<Asset> indices = new ArrayList<>();
     public final List<Policy> policies = new ArrayList<>();
+    /** Recurring income and spending the person entered (salary, rent, household costs …). */
+    final List<Money.Flow> flows = new ArrayList<>();
+    /** Money sent home. */
+    final List<Money.Remit> remits = new ArrayList<>();
     /** Family member being viewed (null = everyone). */
     public String ownerFilter;
 
@@ -265,6 +269,20 @@ public class Store {
         if (ownerFilter == null) return ccyOf("Me");
         if (ownerFilter.startsWith("@")) return ownerFilter.substring(1);
         return ccyOf(ownerFilter);
+    }
+
+    /** Same rule as for holdings, for things that only carry an owner name (recurring flows). */
+    boolean ownerOkName(String owner) {
+        String o = owner == null || owner.trim().isEmpty() ? "Me" : owner.trim();
+        if (ownerFilter == null) return !mixed() || ccyOf(o).equals(ccyOf("Me"));
+        if (ownerFilter.startsWith("@")) return ccyOf(o).equals(ownerFilter.substring(1));
+        return o.equalsIgnoreCase(ownerFilter);
+    }
+
+    List<Money.Flow> visibleFlows() {
+        List<Money.Flow> l = new ArrayList<>();
+        for (Money.Flow f : flows) if (ownerOkName(f.owner)) l.add(f);
+        return l;
     }
 
     private boolean ownerOk(Asset a) {
@@ -412,6 +430,23 @@ public class Store {
                 pa.put(po);
             }
             o.put("policies", pa);
+            JSONArray fa = new JSONArray();
+            for (Money.Flow f : flows) {
+                JSONObject fo = new JSONObject();
+                fo.put("name", f.name); fo.put("amount", f.amount); fo.put("income", f.income); fo.put("freq", f.freq);
+                fo.put("dom", f.dom); fo.put("start", f.start); fo.put("end", f.end); fo.put("passive", f.passive);
+                if (!f.owner.isEmpty()) fo.put("owner", f.owner);
+                fa.put(fo);
+            }
+            if (fa.length() > 0) o.put("flows", fa);
+            JSONArray ra = new JSONArray();
+            for (Money.Remit r : remits) {
+                JSONObject ro = new JSONObject();
+                ro.put("day", r.day); ro.put("sent", r.sent); ro.put("from", r.from); ro.put("got", r.got);
+                if (!r.note.isEmpty()) ro.put("note", r.note);
+                ra.put(ro);
+            }
+            if (ra.length() > 0) o.put("remits", ra);
             o.put("indices", toArr(indices));
             return o;
         } catch (Exception e) { throw new RuntimeException(e); }
@@ -527,6 +562,25 @@ public class Store {
                 p.remindDays = (int) po.optLong("remindDays", 7);
                 policies.add(p);
             }
+        }
+        flows.clear();
+        JSONArray fa = o.optJSONArray("flows");
+        if (fa != null) for (int i = 0; i < fa.length(); i++) {
+            JSONObject fo = fa.getJSONObject(i);
+            Money.Flow f = new Money.Flow();
+            f.name = fo.optString("name", ""); f.amount = fo.optDouble("amount", 0); f.income = fo.optBoolean("income", false);
+            f.freq = (int) fo.optLong("freq", 1); f.dom = (int) fo.optLong("dom", 1); f.start = fo.optLong("start", 0);
+            f.end = fo.optLong("end", 0); f.passive = fo.optBoolean("passive", false); f.owner = fo.optString("owner", "");
+            flows.add(f);
+        }
+        remits.clear();
+        JSONArray ra = o.optJSONArray("remits");
+        if (ra != null) for (int i = 0; i < ra.length(); i++) {
+            JSONObject ro = ra.getJSONObject(i);
+            Money.Remit r = new Money.Remit();
+            r.day = ro.optLong("day", 0); r.sent = ro.optDouble("sent", 0); r.from = ro.optString("from", "SGD");
+            r.got = ro.optDouble("got", 0); r.note = ro.optString("note", "");
+            remits.add(r);
         }
         if (o.has("assets")) {
             readArr(o.optJSONArray("indices"), idx);

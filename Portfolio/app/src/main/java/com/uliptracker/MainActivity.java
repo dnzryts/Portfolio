@@ -392,6 +392,7 @@ public class MainActivity extends Activity {
         else if (screen == 5) showInsights(animate);
         else if (screen == 6) showTax(animate);
         else if (screen == 7) showChangelog(animate);
+        else if (screen == 8) showReport(animate);
         else if (tab == 0) showDashboard(animate);
         else if (tab == 1) showPortfolio(animate);
         else if (tab == 2) showAnalytics(animate);
@@ -878,6 +879,8 @@ public class MainActivity extends Activity {
         View oc = ownerChips();
         if (oc != null) add(col, oc, idx++, animate);
         add(col, cardStack(animate), idx++, animate);
+        View rep = reportCard();
+        if (rep != null) add(col, rep, idx++, animate);
         add(col, performanceCard(scope, animate), idx++, animate);
         View hm = heatmapCard(scope, animate);
         if (hm != null) add(col, hm, idx++, animate);
@@ -3167,6 +3170,13 @@ public class MainActivity extends Activity {
     /** A file shared to the app (e.g. a CAS PDF from Gmail) or opened with it. */
     private void handleIncoming(Intent intent) {
         if (intent == null) return;
+        if ("report".equals(intent.getStringExtra("open"))) {
+            intent.removeExtra("open");
+            reportMonth = null;
+            screen = 8;
+            if (!locked) render(true);
+            return;
+        }
         android.net.Uri u = null;
         if (Intent.ACTION_SEND.equals(intent.getAction())) u = intent.getParcelableExtra(Intent.EXTRA_STREAM);
         else if (Intent.ACTION_VIEW.equals(intent.getAction())) u = intent.getData();
@@ -4836,10 +4846,15 @@ public class MainActivity extends Activity {
         col.addView(Ui.space(this, 12));
         View oc = ownerChips();
         if (oc != null) add(col, oc, idx++, animate);
-        add(col, chips(new String[]{"Forecast", "Performance", "Suggestions"}, anSeg, new Pick() {
+        HorizontalScrollView segs = new HorizontalScrollView(this);
+        segs.setHorizontalScrollBarEnabled(false);
+        segs.addView(chips(new String[]{"Forecast", "Performance", "Cash flow", "What-if", "Suggestions"}, anSeg, new Pick() {
             @Override public void on(int i) { if (i != anSeg) { anSeg = i; render(false); } }
-        }, true), idx++, animate);
+        }, false));
+        add(col, segs, idx++, animate);
         col.addView(Ui.space(this, 12));
+        if (anSeg == 2) { cashFlowSection(col, idx, animate); analyticsNote(col); return; }
+        if (anSeg == 3) { whatIfSection(col, idx, animate); return; }
         if (Store.value(store.visible(-1)) <= 0) {
             LinearLayout c = Ui.card(this);
             c.addView(Ui.text(this, "Nothing to analyse yet", 16, Ui.TEXT, true));
@@ -4851,10 +4866,955 @@ public class MainActivity extends Activity {
         if (anSeg == 0) forecastSection(col, idx, animate);
         else if (anSeg == 1) performanceSection(col, idx, animate);
         else suggestionsSection(col, idx, animate);
+        analyticsNote(col);
+    }
+
+    private void analyticsNote(LinearLayout col) {
         col.addView(Ui.space(this, 10));
         col.addView(Ui.text(this, "Projections are estimates from long-run assumptions, not guarantees, and past returns don't predict future ones. "
                 + "Suggestions are general, rule-based and educational, not personalised investment advice. For advice, speak to a "
                 + "SEBI-registered investment adviser.", 11, Ui.HINT, false));
+    }
+
+    // ================================================================== cash flow, what-if and the monthly report
+    private int cfMonth = 0;                       // month picked in the cash-flow chart
+    private int wiPick = -1, wiMode = 0, wiYears = 3, wiPause = 6;
+    private double wiAmount = 100000, wiMonthly = 10000;
+    private LocalDate reportMonth;
+    private Double fxLive;
+    private long fxAt;
+    private String fxPair = "";
+
+    private double fdRate() { return ap().getFloat("cf_fd_rate", 7f); }
+    private double savingsRate() { return ap().getFloat("cf_sav_rate", 3f); }
+    private int bufferMonths() { return ap().getInt("cf_buffer", 6); }
+    private int warn() { return Ui.LIGHT ? 0xFFB26A00 : 0xFFFFB74D; }
+    private static final DateTimeFormatter MY = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter DM = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH);
+
+    private interface Amount { void set(double v); }
+
+    /** Chips that redraw themselves when tapped; the choice is kept in sel[0]. */
+    private LinearLayout chipGroup(final String[] labels, final int[] sel, final Runnable changed) {
+        final LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final Runnable[] draw = new Runnable[1];
+        draw[0] = new Runnable() {
+            @Override public void run() {
+                box.removeAllViews();
+                HorizontalScrollView hs = new HorizontalScrollView(this_());
+                hs.setHorizontalScrollBarEnabled(false);
+                hs.addView(chips(labels, sel[0], new Pick() {
+                    @Override public void on(int i) { sel[0] = i; draw[0].run(); if (changed != null) changed.run(); }
+                }, false));
+                box.addView(hs);
+            }
+        };
+        draw[0].run();
+        return box;
+    }
+
+    private MainActivity this_() { return this; }
+
+    private LinearLayout form() {
+        LinearLayout f = new LinearLayout(this);
+        f.setOrientation(LinearLayout.VERTICAL);
+        f.setPadding((int) (22 * dp), (int) (4 * dp), (int) (22 * dp), (int) (4 * dp));
+        return f;
+    }
+
+    private ScrollView scrolled(View v) {
+        ScrollView s = new ScrollView(this);
+        s.addView(v);
+        return s;
+    }
+
+    private TextView label(String s) {
+        TextView t = Ui.text(this, s, 12, Ui.SUB, true);
+        t.setPadding(0, (int) (12 * dp), 0, (int) (2 * dp));
+        return t;
+    }
+
+    private EditText textField(String hint, String value) {
+        EditText e = new EditText(this);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        e.setHint(hint);
+        if (value != null) e.setText(value);
+        return e;
+    }
+
+    private String plain(double v) { return v == Math.rint(v) ? String.format(Locale.US, "%.0f", v) : String.valueOf(v); }
+
+    private void askAmount(String title, String hint, double initial, final Amount done) {
+        final EditText e = numberField(hint, initial > 0 ? plain(initial) : null);
+        dialog().setTitle(title).setView(padded(e))
+                .setPositiveButton("OK", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Double v = num(e.getText().toString());
+                        if (v == null || v <= 0) { toast("Enter an amount"); return; }
+                        done.set(v);
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    private View miniStat(String label, String value, int color) {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.addView(Ui.text(this, label, 12, Ui.HERO_SUB, false));
+        TextView v = Ui.text(this, value, 16, color, true);
+        v.setSingleLine(true);
+        l.addView(v);
+        return l;
+    }
+
+    private View linkRow(String text, View.OnClickListener l) {
+        TextView t = Ui.text(this, text, 14, Ui.ACCENT, true);
+        t.setPadding(0, (int) (10 * dp), 0, (int) (2 * dp));
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private String inCcy(String code, double v) {
+        if (Ui.PRIVATE) return Ui.symbolOf(code).trim() + " ••••";
+        return Ui.symbolOf(code) + String.format(Locale.US, "%,.2f", v);
+    }
+
+    // ------------------------------------------------------------------ cash flow section (Analytics › Cash flow)
+    private void cashFlowSection(LinearLayout col, int idx, final boolean animate) {
+        final List<Store.Asset> holdings = store.visible(-1);
+        final List<Store.Asset> loans = store.loans();
+        final List<Money.Flow> flows = store.visibleFlows();
+        final List<Money.Month> cal = Money.calendar(store, holdings, loans, flows, 12);
+        double tin = 0, tout = 0;
+        int tight = 0;
+        Money.Month worst = null;
+        for (Money.Month m : cal) {
+            tin += m.in; tout += m.out;
+            if (m.net() < 0) { tight++; if (worst == null || m.net() < worst.net()) worst = m; }
+        }
+        LinearLayout h = Ui.heroCard(this, Ui.HERO1, Ui.HERO2);
+        h.addView(Ui.text(this, "Next 12 months", 13, Ui.HERO_SUB, false));
+        TextView big = Ui.text(this, signed(tin - tout), 30, Ui.TEXT, true);
+        big.setSingleLine(true);
+        h.addView(big);
+        h.addView(Ui.text(this, "Left over after everything the app knows about", 12, Ui.HERO_SUB, false));
+        h.addView(Ui.space(this, 12));
+        LinearLayout hr = Ui.row(this);
+        hr.addView(miniStat("Coming in", Ui.rupees(tin), Ui.GREEN), Ui.weight(1));
+        hr.addView(miniStat("Going out", Ui.rupees(tout), Ui.RED), Ui.weight(1));
+        h.addView(hr);
+        add(col, h, idx++, animate);
+
+        if (flows.isEmpty()) {
+            LinearLayout pc = Ui.card(this);
+            pc.addView(Ui.text(this, "Add your salary and regular spending", 15, Ui.TEXT, true));
+            pc.addView(Ui.text(this, "The calendar already includes SIPs, RD instalments, loan EMIs (estimated), SBI Life premiums and "
+                    + "deposits that mature. Add your income and household spending to see the full picture.", 12, Ui.SUB, false));
+            pc.addView(linkRow("+  Add income or spending", new View.OnClickListener() { @Override public void onClick(View v) { editFlow(null, true); } }));
+            add(col, pc, idx++, animate);
+        }
+
+        // month-by-month chart with the picked month's items underneath
+        LinearLayout cc = Ui.card(this);
+        cc.addView(Ui.text(this, "Month by month", 16, Ui.TEXT, true));
+        if (tight > 0 && worst != null) {
+            cc.addView(Ui.text(this, "⚠ " + tight + (tight == 1 ? " month spends" : " months spend") + " more than comes in. Biggest gap: "
+                    + worst.first.format(MY) + " (" + signed(worst.net()) + ")", 12, warn(), false));
+        } else if (tin > 0) {
+            cc.addView(Ui.text(this, "Every month has money left over: a chance to invest the surplus.", 12, Ui.GREEN, false));
+        }
+        cc.addView(Ui.space(this, 8));
+        final double[] ins = new double[cal.size()], outs = new double[cal.size()];
+        String[] labels = new String[cal.size()];
+        for (int i = 0; i < cal.size(); i++) { ins[i] = cal.get(i).in; outs[i] = cal.get(i).out; labels[i] = monthLabel(cal.get(i).first); }
+        if (cfMonth >= cal.size()) cfMonth = 0;
+        final CashFlowView cv = new CashFlowView(this);
+        cv.set(ins, outs, labels, cfMonth, animate);
+        cc.addView(cv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (170 * dp)));
+        final LinearLayout detail = new LinearLayout(this);
+        detail.setOrientation(LinearLayout.VERTICAL);
+        cc.addView(detail);
+        final Runnable showMonth = new Runnable() {
+            @Override public void run() {
+                detail.removeAllViews();
+                Money.Month m = cal.get(cfMonth);
+                detail.addView(Ui.space(this_(), 10));
+                LinearLayout r = Ui.row(this_());
+                r.addView(Ui.text(this_(), m.first.format(MY), 15, Ui.TEXT, true), Ui.weight(1));
+                r.addView(Ui.text(this_(), signed(m.net()), 15, m.net() >= 0 ? Ui.GREEN : Ui.RED, true));
+                detail.addView(r);
+                detail.addView(Ui.text(this_(), "In " + Ui.rupees(m.in) + "  ·  Out " + Ui.rupees(m.out), 12, Ui.SUB, false));
+                if (m.events.isEmpty()) detail.addView(Ui.text(this_(), "Nothing scheduled.", 13, Ui.SUB, false));
+                for (Money.Event e : m.events) {
+                    LinearLayout er = Ui.row(this_());
+                    er.setPadding(0, (int) (7 * dp), 0, 0);
+                    TextView d = Ui.text(this_(), LocalDate.ofEpochDay(e.day).format(DM), 12, Ui.SUB, false);
+                    er.addView(d, new LinearLayout.LayoutParams((int) (56 * dp), ViewGroup.LayoutParams.WRAP_CONTENT));
+                    TextView t = Ui.text(this_(), e.title, 13, Ui.TEXT, false);
+                    t.setSingleLine(true);
+                    t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    er.addView(t, Ui.weight(1));
+                    er.addView(Ui.text(this_(), (e.amount >= 0 ? "+" : "−") + Ui.rupees(Math.abs(e.amount)), 13,
+                            e.amount >= 0 ? Ui.GREEN : Ui.TEXT, true));
+                    detail.addView(er);
+                }
+            }
+        };
+        cv.setOnPick(new CashFlowView.OnPick() { @Override public void picked(int i) { cfMonth = i; showMonth.run(); } });
+        showMonth.run();
+        add(col, cc, idx++, animate);
+
+        add(col, flowsCard(flows), idx++, animate);
+        add(col, idleCard(holdings, loans, flows), idx++, animate);
+        add(col, passiveCard(holdings, loans, flows), idx++, animate);
+        View su = stepUpCard();
+        if (su != null) add(col, su, idx++, animate);
+        add(col, remitCard(), idx++, animate);
+
+        LinearLayout rc = Ui.card(this);
+        LinearLayout rr = Ui.row(this);
+        LinearLayout rt = new LinearLayout(this);
+        rt.setOrientation(LinearLayout.VERTICAL);
+        rt.addView(Ui.text(this, "📅  Monthly money report", 15, Ui.TEXT, true));
+        rt.addView(Ui.text(this, "What grew, what came in, and what's coming up", 12, Ui.SUB, false));
+        rr.addView(rt, Ui.weight(1));
+        rr.addView(Ui.text(this, "›", 22, Ui.SUB, false));
+        rc.addView(rr);
+        rc.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reportMonth = null; screen = 8; render(true); } });
+        add(col, rc, idx++, animate);
+    }
+
+    private String monthLabel(LocalDate d) { return d.getMonth().getDisplayName(java.time.format.TextStyle.SHORT, Locale.ENGLISH); }
+
+    private static final String[] FREQ = {"Monthly", "Every 3 months", "Every 6 months", "Yearly"};
+    private static final int[] FREQ_M = {1, 3, 6, 12};
+
+    private View flowsCard(List<Money.Flow> flows) {
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, "Regular income & spending", 16, Ui.TEXT, true));
+        c.addView(Ui.text(this, "Salary, rent, school fees, household costs: anything the app can't see. SIPs, RDs, EMIs and SBI Life "
+                + "premiums are added automatically.", 12, Ui.SUB, false));
+        for (final Money.Flow f : flows) {
+            LinearLayout r = Ui.row(this);
+            r.setPadding(0, (int) (10 * dp), 0, 0);
+            LinearLayout t = new LinearLayout(this);
+            t.setOrientation(LinearLayout.VERTICAL);
+            t.addView(Ui.text(this, (f.income ? "💰  " : "🧾  ") + (f.name.isEmpty() ? (f.income ? "Income" : "Spending") : f.name), 14, Ui.TEXT, true));
+            int fi = 0;
+            for (int i = 0; i < FREQ_M.length; i++) if (FREQ_M[i] == f.freq) fi = i;
+            t.addView(Ui.text(this, FREQ[fi] + " · day " + f.dom + (f.passive ? " · passive" : "")
+                    + (f.owner.isEmpty() ? "" : " · " + f.owner), 12, Ui.SUB, false));
+            r.addView(t, Ui.weight(1));
+            r.addView(Ui.text(this, (f.income ? "+" : "−") + Ui.rupees(f.amount), 14, f.income ? Ui.GREEN : Ui.TEXT, true));
+            r.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { editFlow(f, f.income); } });
+            c.addView(r);
+        }
+        LinearLayout b = Ui.row(this);
+        TextView ai = Ui.text(this, "+  Income", 14, Ui.ACCENT, true);
+        ai.setPadding(0, (int) (12 * dp), (int) (24 * dp), 0);
+        ai.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { editFlow(null, true); } });
+        TextView as = Ui.text(this, "+  Spending", 14, Ui.ACCENT, true);
+        as.setPadding(0, (int) (12 * dp), 0, 0);
+        as.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { editFlow(null, false); } });
+        b.addView(ai);
+        b.addView(as);
+        c.addView(b);
+        return c;
+    }
+
+    private void editFlow(final Money.Flow existing, boolean income) {
+        LinearLayout f = form();
+        final int[] kind = {income ? 0 : 1};
+        f.addView(label("Type"));
+        f.addView(chipGroup(new String[]{"Income", "Spending"}, kind, null));
+        f.addView(label("Name"));
+        final EditText name = textField(income ? "e.g. Salary, Rent received" : "e.g. Household, School fees", existing != null ? existing.name : null);
+        f.addView(name);
+        f.addView(label("Amount each time"));
+        final EditText amt = numberField("Amount", existing != null ? plain(existing.amount) : null);
+        f.addView(amt);
+        int fi = 0;
+        if (existing != null) for (int i = 0; i < FREQ_M.length; i++) if (FREQ_M[i] == existing.freq) fi = i;
+        final int[] freq = {fi};
+        f.addView(label("How often"));
+        f.addView(chipGroup(FREQ, freq, null));
+        f.addView(label("Day of the month"));
+        final EditText dom = numberField("1–31", existing != null ? String.valueOf(existing.dom) : "1");
+        dom.setInputType(InputType.TYPE_CLASS_NUMBER);
+        f.addView(dom);
+        final android.widget.CheckBox passive = new android.widget.CheckBox(this);
+        passive.setText("Passive income (rent, pension, interest payouts)");
+        passive.setTextColor(Ui.TEXT);
+        passive.setChecked(existing != null && existing.passive);
+        f.addView(passive);
+        final EditText owner = textField("Whose (blank = you)", existing != null ? existing.owner : null);
+        if (store.owners().size() > 1) { f.addView(label("Family member")); f.addView(owner); }
+        AlertDialog.Builder b = dialog().setTitle(existing == null ? "Regular income or spending" : "Edit")
+                .setView(scrolled(f))
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Double a = num(amt.getText().toString());
+                        if (a == null || a <= 0) { toast("Enter the amount"); return; }
+                        Money.Flow x = existing != null ? existing : new Money.Flow();
+                        x.name = name.getText().toString().trim();
+                        x.amount = a;
+                        x.income = kind[0] == 0;
+                        x.freq = FREQ_M[freq[0]];
+                        Double dd = num(dom.getText().toString());
+                        x.dom = dd == null ? 1 : (int) Math.max(1, Math.min(31, dd));
+                        x.passive = x.income && passive.isChecked();
+                        String o = owner.getText().toString().trim();
+                        x.owner = o.equalsIgnoreCase("me") ? "" : o;
+                        if (x.start == 0) x.start = LocalDate.now().withDayOfMonth(1).toEpochDay();
+                        if (existing == null) store.flows.add(x);
+                        store.save();
+                        render(false);
+                    }
+                }).setNegativeButton("Cancel", null);
+        if (existing != null) b.setNeutralButton("Delete", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { store.flows.remove(existing); store.save(); render(false); }
+        });
+        b.show();
+    }
+
+    // ------------------------------------------------------------------ idle money and the FD ladder
+    private View idleCard(List<Store.Asset> holdings, List<Store.Asset> loans, List<Money.Flow> flows) {
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, "Idle money", 16, Ui.TEXT, true));
+        double cash = 0;
+        for (Store.Asset a : holdings) if (Money.isCash(a)) cash += a.value();
+        final double spend = Money.monthlySpend(store, loans, flows, expenses());
+        if (cash <= 0) {
+            c.addView(Ui.text(this, "Add your savings account balance (+ › Deposit or other asset › Savings / cash) to see whether money "
+                    + "is sitting idle.", 12, Ui.SUB, false));
+            c.addView(linkRow("Plan an FD ladder", new View.OnClickListener() { @Override public void onClick(View v) { ladderDialog(0); } }));
+            return c;
+        }
+        stat(c, "Savings & cash", Ui.rupees(cash), Ui.TEXT);
+        if (spend <= 0) {
+            c.addView(Ui.text(this, "Add your regular spending above (or set monthly expenses in Forecast › Your plan) so the app knows "
+                    + "how much to keep aside.", 12, Ui.SUB, false));
+            return c;
+        }
+        stat(c, "Monthly spending", Ui.rupees(spend), Ui.TEXT);
+        c.addView(label("Safety buffer to keep in savings"));
+        final int[] opts = {3, 6, 12};
+        int sel = 1;
+        for (int i = 0; i < opts.length; i++) if (opts[i] == bufferMonths()) sel = i;
+        final int[] pick = {sel};
+        c.addView(chipGroup(new String[]{"3 months", "6 months", "12 months"}, pick, new Runnable() {
+            @Override public void run() { ap().edit().putInt("cf_buffer", opts[pick[0]]).apply(); render(false); }
+        }));
+        double keep = spend * bufferMonths();
+        stat(c, "Keep aside", Ui.rupees(keep), Ui.TEXT);
+        final double idle = cash - keep;
+        c.addView(Ui.space(this, 6));
+        if (idle > 0) {
+            double extra = idle * (fdRate() - savingsRate()) / 100;
+            c.addView(Ui.text(this, Ui.rupees(idle) + " could be working harder", 17, Ui.TEXT, true));
+            c.addView(Ui.text(this, String.format(Locale.US, "In an FD at about %.1f%% instead of ~%.1f%% in savings, that's roughly ",
+                    fdRate(), savingsRate()) + Ui.rupees(extra) + " more a year.", 12, Ui.SUB, false));
+            c.addView(linkRow("Plan an FD ladder with " + Ui.rupees(Money.roundUp100(idle) - (Money.roundUp100(idle) > idle ? 100 : 0)),
+                    new View.OnClickListener() { @Override public void onClick(View v) { ladderDialog(Math.floor(idle / 100) * 100); } }));
+        } else {
+            c.addView(Ui.text(this, "✓ Your savings are within your " + bufferMonths() + "-month safety buffer: nothing idle.", 13, Ui.GREEN, false));
+        }
+        c.addView(linkRow(String.format(Locale.US, "Rates used: FD %.1f%%, savings %.1f%% · change", fdRate(), savingsRate()), new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                LinearLayout f = form();
+                f.addView(label("FD interest rate % a year"));
+                final EditText fd = numberField("e.g. 7", plain(fdRate()));
+                f.addView(fd);
+                f.addView(label("Savings account rate % a year"));
+                final EditText sv = numberField("e.g. 3", plain(savingsRate()));
+                f.addView(sv);
+                dialog().setTitle("Rates").setView(f).setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Double a = num(fd.getText().toString()), b = num(sv.getText().toString());
+                        if (a != null) ap().edit().putFloat("cf_fd_rate", a.floatValue()).apply();
+                        if (b != null) ap().edit().putFloat("cf_sav_rate", b.floatValue()).apply();
+                        render(false);
+                    }
+                }).setNegativeButton("Cancel", null).show();
+            }
+        }));
+        return c;
+    }
+
+    private void ladderDialog(double amount) {
+        LinearLayout f = form();
+        f.addView(Ui.text(this, "Split a lump sum into FDs that mature one after another, so some money frees up regularly without "
+                + "breaking an FD early.", 12, Ui.SUB, false));
+        f.addView(label("Amount"));
+        final EditText amt = numberField("Total amount", amount > 0 ? plain(amount) : null);
+        f.addView(amt);
+        final int[] rungOpts = {3, 4, 6, 12}, gapOpts = {3, 6, 12};
+        final int[] rungs = {1}, gap = {0};
+        final TextView preview = Ui.text(this, "", 12, Ui.SUB, false);
+        final EditText rate = numberField("Interest % a year", plain(fdRate()));
+        final EditText bank = textField("Bank (optional)", null);
+        final Runnable update = new Runnable() {
+            @Override public void run() {
+                Double a = num(amt.getText().toString()), r = num(rate.getText().toString());
+                if (a == null || a <= 0 || r == null) { preview.setText("Enter the amount and rate to see the plan."); return; }
+                List<Money.Rung> plan = Money.ladder(a, rungOpts[rungs[0]], gapOpts[gap[0]], r);
+                StringBuilder sb = new StringBuilder();
+                double total = 0;
+                for (int i = 0; i < plan.size(); i++) {
+                    Money.Rung g = plan.get(i);
+                    total += g.value;
+                    sb.append(i + 1).append(".  ").append(Ui.rupees(g.principal)).append("  →  ").append(LocalDate.ofEpochDay(g.maturity).format(DF))
+                            .append("  ·  ").append(Ui.rupees(g.value)).append('\n');
+                }
+                sb.append("\nMoney frees up every ").append(gapOpts[gap[0]]).append(" months. Total at maturity ").append(Ui.rupees(total)).append('.');
+                preview.setText(sb.toString());
+            }
+        };
+        f.addView(label("Number of FDs"));
+        f.addView(chipGroup(new String[]{"3", "4", "6", "12"}, rungs, update));
+        f.addView(label("One matures every"));
+        f.addView(chipGroup(new String[]{"3 months", "6 months", "12 months"}, gap, update));
+        f.addView(label("Interest rate"));
+        f.addView(rate);
+        f.addView(label("Bank"));
+        f.addView(bank);
+        f.addView(Ui.space(this, 10));
+        f.addView(preview);
+        android.text.TextWatcher tw = new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
+            @Override public void afterTextChanged(android.text.Editable e) { update.run(); }
+        };
+        amt.addTextChangedListener(tw);
+        rate.addTextChangedListener(tw);
+        update.run();
+        dialog().setTitle("FD ladder").setView(scrolled(f))
+                .setPositiveButton("Add these FDs", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Double a = num(amt.getText().toString()), r = num(rate.getText().toString());
+                        if (a == null || a <= 0 || r == null || r <= 0) { toast("Enter the amount and rate"); return; }
+                        List<Money.Rung> plan = Money.ladder(a, rungOpts[rungs[0]], gapOpts[gap[0]], r);
+                        long today = LocalDate.now().toEpochDay();
+                        for (int i = 0; i < plan.size(); i++) {
+                            Money.Rung g = plan.get(i);
+                            Store.Asset x = new Store.Asset(Store.OTHER, "FD ladder " + (i + 1) + "/" + plan.size() + " · "
+                                    + LocalDate.ofEpochDay(g.maturity).format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)));
+                            x.kind = "Fixed deposit";
+                            x.principal = g.principal; x.invested = g.principal; x.rate = r;
+                            x.start = g.start; x.maturity = g.maturity;
+                            x.platform = bank.getText().toString().trim();
+                            String o = store.ownerFilter != null && !store.ownerFilter.startsWith("@") ? store.ownerFilter : "";
+                            x.owner = o.equalsIgnoreCase("me") ? "" : o;
+                            x.units = 1;
+                            x.accrue(today);
+                            store.assets.add(x);
+                        }
+                        ap().edit().putFloat("cf_fd_rate", r.floatValue()).apply();
+                        store.save();
+                        toast("Added " + plan.size() + " FDs");
+                        render(false);
+                    }
+                }).setNegativeButton("Cancel", null).show();
+    }
+
+    // ------------------------------------------------------------------ passive income
+    private View passiveCard(List<Store.Asset> holdings, List<Store.Asset> loans, List<Money.Flow> flows) {
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, "Passive income", 16, Ui.TEXT, true));
+        Money.Passive p = Money.passive(holdings, flows);
+        double spend = Money.monthlySpend(store, loans, flows, expenses());
+        TextView big = Ui.text(this, Ui.rupees(p.monthly()) + " a month", 22, Ui.TEXT, true);
+        c.addView(big);
+        stat(c, "Dividends (last 12 months)", Ui.rupees(p.dividends), Ui.TEXT);
+        stat(c, "Interest (next 12 months, est.)", Ui.rupees(p.interest), Ui.TEXT);
+        if (p.other > 0) stat(c, "Rent & other passive income", Ui.rupees(p.other), Ui.TEXT);
+        if (spend > 0) {
+            double pct = p.monthly() / spend * 100;
+            c.addView(Ui.space(this, 6));
+            c.addView(Ui.text(this, String.format(Locale.US, "Covers %.0f%% of your monthly spending", pct), 14, pct >= 100 ? Ui.GREEN : Ui.TEXT, true));
+            c.addView(Ui.bar(this, (float) Math.min(1, pct / 100), Ui.GREEN));
+            // keep one reading a month to show the trend
+            String key = LocalDate.now().toString().substring(0, 7);
+            String hist = ap().getString("pi_hist", "");
+            if (!hist.contains(key + "=")) {
+                hist = (hist.isEmpty() ? "" : hist + ";") + key + "=" + String.format(Locale.US, "%.1f", pct);
+                String[] parts = hist.split(";");
+                if (parts.length > 24) hist = hist.substring(hist.indexOf(';') + 1);
+                ap().edit().putString("pi_hist", hist).apply();
+            }
+            String[] parts = hist.split(";");
+            if (parts.length >= 2) {
+                String first = parts[0];
+                String fm = first.substring(0, first.indexOf('='));
+                double fp = Double.parseDouble(first.substring(first.indexOf('=') + 1));
+                c.addView(Ui.text(this, String.format(Locale.US, "Was %.0f%% in %s, now %.0f%%", fp,
+                        LocalDate.parse(fm + "-01").format(DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH)), pct), 12,
+                        pct >= fp ? Ui.GREEN : Ui.SUB, false));
+            } else {
+                c.addView(Ui.text(this, "First reading. Check back next month to see it grow.", 12, Ui.SUB, false));
+            }
+        } else {
+            c.addView(Ui.text(this, "Add your regular spending to see how much of it passive income covers.", 12, Ui.SUB, false));
+        }
+        return c;
+    }
+
+    // ------------------------------------------------------------------ SIP step-up
+    private View stepUpCard() {
+        final double[] sm = sipMonthly();
+        if (sm[1] == 0) return null;
+        LinearLayout c = Ui.card(this);
+        boolean april = LocalDate.now().getMonthValue() == 4;
+        c.addView(Ui.text(this, april ? "New financial year: step up your SIPs" : "Step up your SIPs", 16, Ui.TEXT, true));
+        long done = ap().getLong("su_done", 0);
+        LocalDate fyStart = LocalDate.now().getMonthValue() >= 4 ? LocalDate.of(nowYear(), 4, 1) : LocalDate.of(nowYear() - 1, 4, 1);
+        double mu = mixNow().mu;
+        if (!(mu > -20 && mu < 40)) mu = 12;
+        final double extra = Math.round(sm[0] * 0.10);
+        double fv = Money.futureOfMonthly(extra, mu, 120);
+        c.addView(Ui.text(this, "You invest " + Ui.rupees(sm[0]) + " a month across " + (int) sm[1] + (sm[1] == 1 ? " SIP" : " SIPs")
+                + ". Raising each by 10% (" + Ui.rupees(extra) + " more a month) could add about " + Ui.rupees(fv)
+                + String.format(Locale.US, " in 10 years, at %.1f%% a year.", mu), 12, Ui.SUB, false));
+        if (done >= fyStart.toEpochDay()) {
+            c.addView(Ui.text(this, "✓ You stepped up on " + LocalDate.ofEpochDay(done).format(DF) + ".", 13, Ui.GREEN, false));
+        }
+        c.addView(linkRow("Step up all SIPs by 10%", new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                dialog().setTitle("Step up every SIP by 10%?")
+                        .setMessage("Each active SIP goes up by 10%, rounded up to the nearest ₹100. Remember to change the amount with "
+                                + "your bank or platform too.")
+                        .setPositiveButton("Step up", new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d, int w) {
+                                long today = LocalDate.now().toEpochDay();
+                                for (Store.Asset a : store.visible(-1))
+                                    for (Ledger.Sip s : a.sips)
+                                        if (s.end == 0 || s.end >= today) s.amount = Money.roundUp100(s.amount * 1.1);
+                                ap().edit().putLong("su_done", today).apply();
+                                store.save();
+                                toast("SIPs stepped up");
+                                render(false);
+                            }
+                        }).setNegativeButton("Cancel", null).show();
+            }
+        }));
+        return c;
+    }
+
+    // ------------------------------------------------------------------ money sent home
+    private String remitCcy() {
+        if (!store.remits.isEmpty()) return store.remits.get(store.remits.size() - 1).from;
+        String me = store.ccyOf("Me");
+        return "INR".equals(me) ? "SGD" : me;
+    }
+
+    private View remitCard() {
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, "Money sent home", 16, Ui.TEXT, true));
+        final String from = remitCcy();
+        if (store.remits.isEmpty()) {
+            c.addView(Ui.text(this, "Log each transfer to India to see your average rate, and get an alert when the rate is better than "
+                    + "your average.", 12, Ui.SUB, false));
+            c.addView(linkRow("+  Log a transfer", new View.OnClickListener() { @Override public void onClick(View v) { editRemit(null); } }));
+            return c;
+        }
+        double sent = 0, got = 0, best = 0, sentYear = 0, gotYear = 0;
+        int year = nowYear();
+        for (Money.Remit r : store.remits) {
+            if (!r.from.equals(from)) continue;
+            sent += r.sent; got += r.got; best = Math.max(best, r.rate());
+            if (LocalDate.ofEpochDay(r.day).getYear() == year) { sentYear += r.sent; gotYear += r.got; }
+        }
+        final double avg = sent > 0 ? got / sent : 0;
+        stat(c, "Sent in " + year, inCcy(from, sentYear), Ui.TEXT);
+        stat(c, "Arrived in " + year, Ui.rupees(gotYear), Ui.TEXT);
+        stat(c, "Your average rate", "1 " + from + " = ₹" + String.format(Locale.US, "%.2f", avg), Ui.TEXT);
+        stat(c, "Best rate you got", "₹" + String.format(Locale.US, "%.2f", best), Ui.TEXT);
+        String pair = from + "INR=X";
+        if (fxLive != null && pair.equals(fxPair)) {
+            double diff = avg > 0 ? (fxLive / avg - 1) * 100 : 0;
+            stat(c, "Today's rate", "₹" + String.format(Locale.US, "%.2f", fxLive) + "  (" + Ui.pct(diff) + ")", diff >= 0 ? Ui.GREEN : Ui.RED);
+            if (diff >= 0.5) c.addView(Ui.text(this, "Today's rate is better than your average: a good day to send.", 12, Ui.GREEN, false));
+        }
+        if (fxLive == null || !pair.equals(fxPair) || System.currentTimeMillis() - fxAt > 30 * 60_000L) fetchFx(pair);
+        c.addView(Ui.space(this, 6));
+        List<Money.Remit> recent = new ArrayList<>(store.remits);
+        Collections.sort(recent, new Comparator<Money.Remit>() { @Override public int compare(Money.Remit a, Money.Remit b) { return Long.compare(b.day, a.day); } });
+        for (int i = 0; i < Math.min(5, recent.size()); i++) {
+            final Money.Remit r = recent.get(i);
+            LinearLayout row = Ui.row(this);
+            row.setPadding(0, (int) (7 * dp), 0, 0);
+            row.addView(Ui.text(this, LocalDate.ofEpochDay(r.day).format(DM), 12, Ui.SUB, false),
+                    new LinearLayout.LayoutParams((int) (56 * dp), ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.addView(Ui.text(this, inCcy(r.from, r.sent) + "  →  " + Ui.rupees(r.got), 13, Ui.TEXT, false), Ui.weight(1));
+            row.addView(Ui.text(this, String.format(Locale.US, "%.2f", r.rate()), 13, Ui.SUB, true));
+            row.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { editRemit(r); } });
+            c.addView(row);
+        }
+        c.addView(switchRow("Rate alert", String.format(Locale.US, "Notify me when 1 %s buys at least 0.5%% more than my average", from),
+                ap().getBoolean("remit_alert", false), true, new Toggle() {
+                    @Override public void set(boolean on) {
+                        ap().edit().putBoolean("remit_alert", on).apply();
+                        if (on) askNotificationPermission();
+                        Alerts.schedule(MainActivity.this);
+                        renderAfterToggle();
+                    }
+                }));
+        c.addView(linkRow("+  Log a transfer", new View.OnClickListener() { @Override public void onClick(View v) { editRemit(null); } }));
+        return c;
+    }
+
+    private void fetchFx(final String pair) {
+        fxPair = pair;
+        fxAt = System.currentTimeMillis();
+        exec.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    TreeMap<Long, Double> m = new TreeMap<>();
+                    Net.stockHistory(pair, m);
+                    if (m.isEmpty()) return;
+                    final double v = m.lastEntry().getValue();
+                    ui.post(new Runnable() {
+                        @Override public void run() {
+                            boolean changed = fxLive == null || Math.abs(fxLive - v) > 1e-6;
+                            fxLive = v;
+                            if (changed && screen == 0 && tab == 2 && anSeg == 2) render(false);
+                        }
+                    });
+                } catch (Exception ignored) { }
+            }
+        });
+    }
+
+    private void editRemit(final Money.Remit existing) {
+        LinearLayout f = form();
+        final long[] day = {existing != null ? existing.day : LocalDate.now().toEpochDay()};
+        f.addView(label("Date"));
+        final TextView date = Ui.text(this, LocalDate.ofEpochDay(day[0]).format(DF), 15, Ui.ACCENT, true);
+        date.setPadding(0, (int) (6 * dp), 0, (int) (6 * dp));
+        date.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                pickDate(LocalDate.ofEpochDay(day[0]), new DateListener() {
+                    @Override public void onDate(LocalDate d) { day[0] = d.toEpochDay(); date.setText(d.format(DF)); }
+                });
+            }
+        });
+        f.addView(date);
+        f.addView(label("Currency sent"));
+        final EditText ccy = textField("e.g. SGD", existing != null ? existing.from : remitCcy());
+        ccy.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
+        f.addView(ccy);
+        f.addView(label("Amount sent"));
+        final EditText sent = numberField("e.g. 2000", existing != null ? plain(existing.sent) : null);
+        f.addView(sent);
+        f.addView(label("Rupees that arrived"));
+        final EditText got = numberField("e.g. 127500", existing != null ? plain(existing.got) : null);
+        f.addView(got);
+        f.addView(label("Note"));
+        final EditText note = textField("e.g. Wise, to NRE account", existing != null ? existing.note : null);
+        f.addView(note);
+        AlertDialog.Builder b = dialog().setTitle(existing == null ? "Log a transfer" : "Edit transfer").setView(scrolled(f))
+                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) {
+                        Double s = num(sent.getText().toString()), g = num(got.getText().toString());
+                        if (s == null || s <= 0 || g == null || g <= 0) { toast("Enter both amounts"); return; }
+                        Money.Remit r = existing != null ? existing : new Money.Remit();
+                        r.day = day[0]; r.sent = s; r.got = g;
+                        String code = ccy.getText().toString().trim().toUpperCase(Locale.ROOT);
+                        r.from = code.matches("[A-Z]{3}") ? code : "SGD";
+                        r.note = note.getText().toString().trim();
+                        if (existing == null) store.remits.add(r);
+                        store.save();
+                        render(false);
+                    }
+                }).setNegativeButton("Cancel", null);
+        if (existing != null) b.setNeutralButton("Delete", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { store.remits.remove(existing); store.save(); render(false); }
+        });
+        b.show();
+    }
+
+    // ------------------------------------------------------------------ what-if lab (Analytics › What-if)
+    private void whatIfSection(LinearLayout col, int idx, boolean animate) {
+        final List<Store.Asset> picks = new ArrayList<>();
+        List<String> seen = new ArrayList<>();
+        for (Store.Asset a : store.indices) if (!a.hidden && a.prices.size() > 200) { picks.add(a); seen.add(a.code.toUpperCase(Locale.ROOT)); }
+        for (Store.Asset a : store.visible(-1)) {
+            if (a.manual() || a.prices.size() <= 200) continue;
+            String k = (a.code.isEmpty() ? a.name : a.code).toUpperCase(Locale.ROOT);
+            if (seen.contains(k)) continue;
+            seen.add(k);
+            picks.add(a);
+        }
+        add(col, chips(new String[]{"Lump sum", "Monthly SIP", "Pause SIPs"}, wiMode, new Pick() {
+            @Override public void on(int i) { if (i != wiMode) { wiMode = i; render(false); } }
+        }, false), idx++, animate);
+        col.addView(Ui.space(this, 10));
+        if (wiMode == 2) { pauseCard(col, idx, animate); return; }
+        if (picks.isEmpty()) {
+            LinearLayout c = Ui.card(this);
+            c.addView(Ui.text(this, "Pull down to refresh prices first. The what-if lab uses real price history from your holdings and indexes.", 13, Ui.SUB, false));
+            add(col, c, idx, animate);
+            return;
+        }
+        if (wiPick < 0 || wiPick >= picks.size()) {
+            wiPick = 0;
+            for (int i = 0; i < picks.size(); i++) if ("^NSEI".equals(picks.get(i).code)) wiPick = i;
+        }
+        final Store.Asset a = picks.get(wiPick);
+        double availYears = (a.prices.lastKey() - a.prices.firstKey()) / 365.0;
+        final double[] yearOpts = {1, 3, 5};
+        if (wiYears > availYears + 0.1) wiYears = (int) Math.max(1, Math.floor(availYears));
+
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, wiMode == 0 ? "If you had invested once…" : "If you had invested every month…", 16, Ui.TEXT, true));
+        LinearLayout r1 = Ui.row(this);
+        r1.setPadding(0, (int) (10 * dp), 0, 0);
+        r1.addView(Ui.text(this, "In", 14, Ui.SUB, false), Ui.weight(1));
+        TextView in = Ui.text(this, a.name + "  ▾", 14, Ui.ACCENT, true);
+        in.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String[] names = new String[picks.size()];
+                for (int i = 0; i < picks.size(); i++) names[i] = picks.get(i).name;
+                dialog().setTitle("Invest in").setItems(names, new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int w) { wiPick = w; render(false); }
+                }).show();
+            }
+        });
+        r1.addView(in);
+        c.addView(r1);
+        LinearLayout r2 = Ui.row(this);
+        r2.setPadding(0, (int) (10 * dp), 0, 0);
+        r2.addView(Ui.text(this, wiMode == 0 ? "Amount" : "Every month", 14, Ui.SUB, false), Ui.weight(1));
+        TextView amt = Ui.text(this, Ui.rupeesRaw(wiMode == 0 ? wiAmount : wiMonthly) + "  ✎", 14, Ui.ACCENT, true);
+        amt.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                askAmount(wiMode == 0 ? "Amount" : "Every month", "Amount", wiMode == 0 ? wiAmount : wiMonthly, new Amount() {
+                    @Override public void set(double v) { if (wiMode == 0) wiAmount = v; else wiMonthly = v; render(false); }
+                });
+            }
+        });
+        r2.addView(amt);
+        c.addView(r2);
+        c.addView(label("Starting"));
+        List<String> yl = new ArrayList<>();
+        int ysel = 0;
+        for (int i = 0; i < yearOpts.length; i++) {
+            if (yearOpts[i] > availYears + 0.1) continue;
+            if ((int) yearOpts[i] == wiYears) ysel = yl.size();
+            yl.add((int) yearOpts[i] + (yearOpts[i] == 1 ? " year ago" : " years ago"));
+        }
+        final int[] ysPick = {ysel};
+        final List<String> ylf = yl;
+        c.addView(chipGroup(yl.toArray(new String[0]), ysPick, new Runnable() {
+            @Override public void run() { wiYears = Integer.parseInt(ylf.get(ysPick[0]).split(" ")[0]); render(false); }
+        }));
+        Money.WhatIf w = wiMode == 0 ? Money.lumpSum(a.prices, wiAmount, wiYears) : Money.monthly(a.prices, wiMonthly, wiYears);
+        if (w.invested <= 0) {
+            c.addView(Ui.text(this, "Not enough price history for that period.", 13, Ui.SUB, false));
+            add(col, c, idx, animate);
+            return;
+        }
+        c.addView(Ui.space(this, 12));
+        TextView res = Ui.text(this, Ui.rupeesRaw(w.value), 28, w.gain() >= 0 ? Ui.GREEN : Ui.RED, true);
+        res.setSingleLine(true);
+        c.addView(res);
+        c.addView(Ui.text(this, "today, from " + Ui.rupeesRaw(w.invested) + (wiMode == 0 ? " invested on " + LocalDate.ofEpochDay(w.from).format(DF)
+                : " invested since " + LocalDate.ofEpochDay(w.from).format(DF)), 12, Ui.SUB, false));
+        statRaw(c, "Gain", (w.gain() >= 0 ? "+" : "") + Ui.rupeesRaw(w.gain()), w.gain() >= 0 ? Ui.GREEN : Ui.RED);
+        if (!Double.isNaN(w.cagr()) && wiMode == 0) statRaw(c, "Per year", Ui.pct(w.cagr()), w.cagr() >= 0 ? Ui.GREEN : Ui.RED);
+        if (w.path.size() > 2) {
+            ChartView ch = new ChartView(this, false);
+            ch.setFormatter(rupeeFmt);
+            List<ChartView.Series> s = new ArrayList<>();
+            s.add(new ChartView.Series("", w.gain() >= 0 ? Ui.GREEN : Ui.RED, w.path, 0));
+            ch.setSeries(s, ChartView.AREA, false, animate);
+            c.addView(ch, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (int) (180 * dp)));
+        }
+        c.addView(Ui.text(this, "Uses real prices, before taxes and charges. Past returns don't predict future ones.", 11, Ui.HINT, false));
+        add(col, c, idx, animate);
+    }
+
+    /** Like stat(), but always shows the number (the what-if amounts are hypothetical, not the person's money). */
+    private void statRaw(LinearLayout parent, String label, String value, int color) { stat(parent, label, value, color); }
+
+    private void pauseCard(LinearLayout col, int idx, boolean animate) {
+        double[] sm = sipMonthly();
+        final double monthly = sm[0] > 0 ? sm[0] : wiMonthly;
+        double mu = mixNow().mu;
+        if (!(mu > -20 && mu < 40)) mu = 12;
+        LinearLayout c = Ui.card(this);
+        c.addView(Ui.text(this, "What if you pause your SIPs?", 16, Ui.TEXT, true));
+        if (sm[0] <= 0) {
+            LinearLayout r = Ui.row(this);
+            r.setPadding(0, (int) (8 * dp), 0, 0);
+            r.addView(Ui.text(this, "Monthly SIP", 14, Ui.SUB, false), Ui.weight(1));
+            TextView amt = Ui.text(this, Ui.rupeesRaw(wiMonthly) + "  ✎", 14, Ui.ACCENT, true);
+            amt.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    askAmount("Monthly SIP", "Amount", wiMonthly, new Amount() { @Override public void set(double v) { wiMonthly = v; render(false); } });
+                }
+            });
+            r.addView(amt);
+            c.addView(r);
+        } else {
+            c.addView(Ui.text(this, "Your SIPs: " + Ui.rupees(monthly) + " a month", 13, Ui.SUB, false));
+        }
+        c.addView(label("Pause for"));
+        final int[] opts = {3, 6, 12};
+        int sel = 1;
+        for (int i = 0; i < opts.length; i++) if (opts[i] == wiPause) sel = i;
+        final int[] pick = {sel};
+        c.addView(chipGroup(new String[]{"3 months", "6 months", "12 months"}, pick, new Runnable() {
+            @Override public void run() { wiPause = opts[pick[0]]; render(false); }
+        }));
+        double cost = Money.pauseCost(monthly, wiPause, 10, mu);
+        double skipped = monthly * wiPause;
+        c.addView(Ui.space(this, 12));
+        TextView res = Ui.text(this, "−" + (sm[0] > 0 ? Ui.rupees(cost) : Ui.rupeesRaw(cost)), 28, Ui.RED, true);
+        res.setSingleLine(true);
+        c.addView(res);
+        c.addView(Ui.text(this, String.format(Locale.US, "less in 10 years, at %.1f%% a year. You'd skip ", mu)
+                + (sm[0] > 0 ? Ui.rupees(skipped) : Ui.rupeesRaw(skipped)) + String.format(Locale.US, " now: each rupee skipped costs about ₹%.1f later.",
+                skipped > 0 ? cost / skipped : 0), 12, Ui.SUB, false));
+        add(col, c, idx, animate);
+    }
+
+    // ------------------------------------------------------------------ monthly money report (screen 8)
+    private void showReport(boolean animate) {
+        LinearLayout col = page(!animate);
+        int idx = 0;
+        TextView back = Ui.text(this, "‹  Back", 15, Ui.ACCENT, false);
+        back.setPadding(0, 0, 0, (int) (10 * dp));
+        back.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { slideBack(); } });
+        col.addView(back);
+        final LocalDate lastFull = LocalDate.now().withDayOfMonth(1).minusMonths(1);
+        if (reportMonth == null || reportMonth.isAfter(lastFull)) reportMonth = lastFull;
+        final List<Store.Asset> holdings = store.visible(-1);
+        Money.Report r = Money.report(holdings, reportMonth);
+        add(col, header(reportMonth.format(MY), false, false, null), idx++, animate);
+        LinearLayout nav = Ui.row(this);
+        TextView prev = Ui.text(this, "‹ " + reportMonth.minusMonths(1).format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)), 14, Ui.ACCENT, true);
+        prev.setPadding(0, (int) (4 * dp), (int) (20 * dp), (int) (8 * dp));
+        prev.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reportMonth = reportMonth.minusMonths(1); render(false); } });
+        nav.addView(prev);
+        if (reportMonth.isBefore(lastFull)) {
+            TextView next = Ui.text(this, reportMonth.plusMonths(1).format(DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH)) + " ›", 14, Ui.ACCENT, true);
+            next.setPadding(0, (int) (4 * dp), 0, (int) (8 * dp));
+            next.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reportMonth = reportMonth.plusMonths(1); render(false); } });
+            nav.addView(next);
+        }
+        col.addView(nav);
+
+        LinearLayout h = Ui.heroCard(this, Ui.HERO1, Ui.HERO2);
+        h.addView(Ui.text(this, "Your investments in " + reportMonth.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH), 13, Ui.HERO_SUB, false));
+        TextView big = Ui.text(this, signed(r.change()), 30, r.change() >= 0 ? Ui.TEXT : Ui.RED, true);
+        big.setSingleLine(true);
+        h.addView(big);
+        h.addView(Ui.text(this, Ui.pct(r.pct()) + "  ·  from " + Ui.rupees(r.startValue) + " to " + Ui.rupees(r.endValue)
+                + "  (includes money you added)", 12, Ui.HERO_SUB, false));
+        add(col, h, idx++, animate);
+
+        if (!r.movers.isEmpty()) {
+            LinearLayout mc = Ui.card(this);
+            mc.addView(Ui.text(this, "Best and worst", 16, Ui.TEXT, true));
+            int n = r.movers.size();
+            for (int i = 0; i < Math.min(3, n); i++) moverRow(mc, r.movers.get(i));
+            if (n > 3) {
+                mc.addView(Ui.space(this, 6));
+                for (int i = Math.max(3, n - 3); i < n; i++) moverRow(mc, r.movers.get(i));
+            }
+            add(col, mc, idx++, animate);
+        }
+
+        List<Money.Flow> flows = store.visibleFlows();
+        List<Store.Asset> loans = store.loans();
+        LinearLayout ic = Ui.card(this);
+        ic.addView(Ui.text(this, "Money that came in", 16, Ui.TEXT, true));
+        stat(ic, "Dividends", Ui.rupees(r.dividends), Ui.TEXT);
+        stat(ic, "Deposits that matured", Ui.rupees(r.matured), Ui.TEXT);
+        Money.Passive p = Money.passive(holdings, flows);
+        stat(ic, "Passive income now", Ui.rupees(p.monthly()) + " a month", Ui.TEXT);
+        add(col, ic, idx++, animate);
+
+        List<Money.Month> cal = Money.calendar(store, holdings, loans, flows, 1);
+        Money.Month now = cal.get(0);
+        LinearLayout uc = Ui.card(this);
+        uc.addView(Ui.text(this, "Coming up in " + now.first.getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH), 16, Ui.TEXT, true));
+        stat(uc, "Coming in", Ui.rupees(now.in), Ui.GREEN);
+        stat(uc, "Going out", Ui.rupees(now.out), Ui.TEXT);
+        stat(uc, "Left over", signed(now.net()), now.net() >= 0 ? Ui.GREEN : Ui.RED);
+        int shown = 0;
+        for (Money.Event e : now.events) {
+            if (shown++ >= 4) break;
+            uc.addView(Ui.text(this, LocalDate.ofEpochDay(e.day).format(DM) + "  ·  " + e.title + "  " + (e.amount >= 0 ? "+" : "−")
+                    + Ui.rupees(Math.abs(e.amount)), 12, Ui.SUB, false));
+        }
+        add(col, uc, idx++, animate);
+
+        // things worth doing
+        List<String> todo = new ArrayList<>();
+        double cash = 0;
+        for (Store.Asset a : holdings) if (Money.isCash(a)) cash += a.value();
+        double spend = Money.monthlySpend(store, loans, flows, expenses());
+        if (spend > 0 && cash > spend * bufferMonths()) todo.add("💤  " + Ui.rupees(cash - spend * bufferMonths()) + " in savings is above your safety buffer. See Idle money.");
+        if (now.net() > 0 && spend > 0) todo.add("📈  You should have " + Ui.rupees(now.net()) + " left over this month. Consider investing it.");
+        if (now.net() < 0) todo.add("⚠  This month spends more than comes in. Check the cash-flow calendar.");
+        if (LocalDate.now().getMonthValue() == 4 && sipMonthly()[1] > 0) todo.add("🚀  New financial year: a good time to step up your SIPs by 10%.");
+        if (flows.isEmpty()) todo.add("🧾  Add your salary and regular spending for a complete cash-flow picture.");
+        if (!todo.isEmpty()) {
+            LinearLayout tc = Ui.card(this);
+            tc.addView(Ui.text(this, "Worth a look", 16, Ui.TEXT, true));
+            for (String t : todo) {
+                TextView tv = Ui.text(this, t, 13, Ui.TEXT, false);
+                tv.setPadding(0, (int) (7 * dp), 0, 0);
+                tc.addView(tv);
+            }
+            TextView go = Ui.text(this, "Open cash flow ›", 14, Ui.ACCENT, true);
+            go.setPadding(0, (int) (12 * dp), 0, 0);
+            go.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { screen = 0; tab = 2; anSeg = 2; render(true); } });
+            tc.addView(go);
+            add(col, tc, idx++, animate);
+        }
+        LinearLayout sc = Ui.card(this);
+        sc.addView(switchRow("Remind me on the 1st", "A notification when each month's report is ready",
+                ap().getBoolean("report_note", false), true, new Toggle() {
+                    @Override public void set(boolean on) {
+                        ap().edit().putBoolean("report_note", on).apply();
+                        if (on) askNotificationPermission();
+                        Alerts.schedule(MainActivity.this);
+                        renderAfterToggle();
+                    }
+                }));
+        add(col, sc, idx++, animate);
+    }
+
+    private void moverRow(LinearLayout parent, Money.Mover m) {
+        LinearLayout r = Ui.row(this);
+        r.setPadding(0, (int) (6 * dp), 0, 0);
+        TextView t = Ui.text(this, m.asset.name, 14, Ui.TEXT, false);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        r.addView(t, Ui.weight(1));
+        r.addView(Ui.text(this, Ui.pct(m.pct), 14, m.pct >= 0 ? Ui.GREEN : Ui.RED, true));
+        parent.addView(r);
+    }
+
+    /** Small Dashboard card in the first week of each month. */
+    private View reportCard() {
+        LocalDate now = LocalDate.now();
+        if (now.getDayOfMonth() > 7) return null;
+        LinearLayout c = Ui.card(this);
+        LinearLayout r = Ui.row(this);
+        LinearLayout t = new LinearLayout(this);
+        t.setOrientation(LinearLayout.VERTICAL);
+        t.addView(Ui.text(this, "📅  Your " + now.minusMonths(1).getMonth().getDisplayName(java.time.format.TextStyle.FULL, Locale.ENGLISH)
+                + " report is ready", 15, Ui.TEXT, true));
+        t.addView(Ui.text(this, "What grew, what came in, and what's coming up", 12, Ui.SUB, false));
+        r.addView(t, Ui.weight(1));
+        r.addView(Ui.text(this, "›", 22, Ui.SUB, false));
+        c.addView(r);
+        c.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { reportMonth = null; screen = 8; render(true); } });
+        return c;
     }
 
     // ------------------------------------------------------------------ forecast
